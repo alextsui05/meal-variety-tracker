@@ -122,7 +122,7 @@ async function requireMembership(db: Db, householdId: string, userId: string) {
 	return row;
 }
 
-function requireOwner(ctx: MemberCtx) {
+export function requireOwner(ctx: { role: schema.HouseholdRole }) {
 	if (ctx.role !== "owner") {
 		throw new HouseholdError("Only an owner of the household can do that");
 	}
