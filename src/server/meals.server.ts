@@ -9,15 +9,25 @@ import {
 	gte,
 	inArray,
 	lt,
+	or,
 	type SQL,
 	sql,
 } from "drizzle-orm";
 import type { BatchItem } from "drizzle-orm/batch";
+import type { z } from "zod";
 import type { Db } from "#/db";
 import * as schema from "#/db/schema";
 import { newId } from "#/lib/ids";
 import { SEARCH_LIMIT } from "#/lib/meal-constants";
-import { type LogMealInput, logMealInput } from "#/lib/meal-input";
+import {
+	HISTORY_PAGE_SIZE,
+	type ListMealsInput,
+	type LogMealInput,
+	listMealsInput,
+	logMealInput,
+	type UpdateMealInput,
+	updateMealInput,
+} from "#/lib/meal-input";
 import { normalizeName, prefixUpperBound } from "#/lib/normalize";
 
 const {
@@ -123,7 +133,7 @@ export async function searchRestaurantsIn(
 }
 
 // ---------------------------------------------------------------------------
-// Saving
+// Saving and editing
 
 type ResolvedDish = {
 	normalizedName: string;
@@ -133,24 +143,27 @@ type ResolvedDish = {
 	restaurant?: { normalizedName: string; newName?: string };
 };
 
-/**
- * Saves a meal with its dishes and eaters in one D1 batch, which D1 runs as a
- * single transaction. New dish and restaurant names are created, and names
- * that already exist (ignoring case and spacing) are reused.
- */
-export async function saveMeal(
-	db: Db,
-	ctx: HouseholdCtx,
-	rawInput: LogMealInput,
-	now = new Date(),
-): Promise<{ mealId: string }> {
-	const parsed = logMealInput.safeParse(rawInput);
-	if (!parsed.success) {
-		throw new MealInputError(parsed.error.issues[0]?.message ?? "Invalid meal");
-	}
-	const input = parsed.data;
-	const { householdId } = ctx;
+type ResolvedMeal = {
+	dishes: ResolvedDish[];
+	eaterIds: string[];
+	newDishes: Map<string, string>;
+	newRestaurants: Map<string, string>;
+};
 
+/**
+ * Checks that every id in a meal belongs to the household, then turns its
+ * dishes into normalized names. Logging and editing share this, so name reuse
+ * and the household checks are the same for both.
+ *
+ * When editing (`mealId` set), the meal itself must be in the household, and
+ * someone who already ate it may stay ticked even if they've left since.
+ */
+async function resolveMeal(
+	db: Db,
+	householdId: string,
+	input: z.output<typeof logMealInput>,
+	mealId?: string,
+): Promise<ResolvedMeal> {
 	const dishIds = unique(input.dishes.flatMap((d) => d.dishId ?? []));
 	const restaurantIds = unique(
 		input.dishes.flatMap((d) => d.restaurantId ?? []),
@@ -158,38 +171,63 @@ export async function saveMeal(
 	const eaterIds = unique(input.eaterIds);
 
 	// One round trip checks that every id belongs to this household.
-	const [knownDishes, knownRestaurants, members] = await db.batch([
-		db
-			.select({ id: dishes.id, normalizedName: dishes.normalizedName })
-			.from(dishes)
-			.where(
-				and(
-					eq(dishes.householdId, householdId),
-					inArray(dishes.id, dishIds.length ? dishIds : [""]),
+	const [knownDishes, knownRestaurants, members, existing, pastEaters] =
+		await db.batch([
+			db
+				.select({ id: dishes.id, normalizedName: dishes.normalizedName })
+				.from(dishes)
+				.where(
+					and(
+						eq(dishes.householdId, householdId),
+						inArray(dishes.id, dishIds.length ? dishIds : [""]),
+					),
 				),
-			),
-		db
-			.select({
-				id: restaurants.id,
-				normalizedName: restaurants.normalizedName,
-			})
-			.from(restaurants)
-			.where(
-				and(
-					eq(restaurants.householdId, householdId),
-					inArray(restaurants.id, restaurantIds.length ? restaurantIds : [""]),
+			db
+				.select({
+					id: restaurants.id,
+					normalizedName: restaurants.normalizedName,
+				})
+				.from(restaurants)
+				.where(
+					and(
+						eq(restaurants.householdId, householdId),
+						inArray(
+							restaurants.id,
+							restaurantIds.length ? restaurantIds : [""],
+						),
+					),
 				),
-			),
-		db
-			.select({ userId: householdMembers.userId })
-			.from(householdMembers)
-			.where(
-				and(
-					eq(householdMembers.householdId, householdId),
-					inArray(householdMembers.userId, eaterIds),
+			db
+				.select({ userId: householdMembers.userId })
+				.from(householdMembers)
+				.where(
+					and(
+						eq(householdMembers.householdId, householdId),
+						inArray(householdMembers.userId, eaterIds),
+					),
 				),
-			),
-	]);
+			db
+				.select({ id: meals.id })
+				.from(meals)
+				.where(
+					and(eq(meals.id, mealId ?? ""), eq(meals.householdId, householdId)),
+				)
+				.limit(1),
+			db
+				.select({ userId: mealEaters.userId })
+				.from(mealEaters)
+				.innerJoin(meals, eq(meals.id, mealEaters.mealId))
+				.where(
+					and(
+						eq(mealEaters.mealId, mealId ?? ""),
+						eq(meals.householdId, householdId),
+					),
+				),
+		]);
+
+	if (mealId && existing.length === 0) {
+		throw new MealInputError("That meal isn't in your household");
+	}
 
 	const dishNameById = new Map(
 		knownDishes.map((d) => [d.id, d.normalizedName]),
@@ -205,7 +243,11 @@ export async function saveMeal(
 			"A restaurant in this meal isn't in your household",
 		);
 	}
-	if (members.length !== eaterIds.length) {
+	const allowedEaters = new Set([
+		...members.map((m) => m.userId),
+		...pastEaters.map((e) => e.userId),
+	]);
+	if (!eaterIds.every((id) => allowedEaters.has(id))) {
 		throw new MealInputError(
 			"Everyone who ate has to be a member of your household",
 		);
@@ -254,15 +296,23 @@ export async function saveMeal(
 		}
 	}
 
-	const mealId = newId();
-	const writes: BatchItem<"sqlite">[] = [];
+	return { dishes: resolved, eaterIds, newDishes, newRestaurants };
+}
 
-	if (newDishes.size) {
+/** Inserts for dish and restaurant names the meal introduces. */
+function newNameWrites(
+	db: Db,
+	householdId: string,
+	meal: ResolvedMeal,
+	now: Date,
+): BatchItem<"sqlite">[] {
+	const writes: BatchItem<"sqlite">[] = [];
+	if (meal.newDishes.size) {
 		writes.push(
 			db
 				.insert(dishes)
 				.values(
-					[...newDishes].map(([normalizedName, name]) => ({
+					[...meal.newDishes].map(([normalizedName, name]) => ({
 						id: newId(),
 						householdId,
 						name,
@@ -274,12 +324,12 @@ export async function saveMeal(
 				.onConflictDoNothing(),
 		);
 	}
-	if (newRestaurants.size) {
+	if (meal.newRestaurants.size) {
 		writes.push(
 			db
 				.insert(restaurants)
 				.values(
-					[...newRestaurants].map(([normalizedName, name]) => ({
+					[...meal.newRestaurants].map(([normalizedName, name]) => ({
 						id: newId(),
 						householdId,
 						name,
@@ -290,21 +340,19 @@ export async function saveMeal(
 				.onConflictDoNothing(),
 		);
 	}
+	return writes;
+}
 
-	writes.push(
-		db.insert(meals).values({
-			id: mealId,
-			householdId,
-			type: input.type,
-			eatenAt: new Date(input.eatenAt),
-			loggedBy: ctx.userId,
-			createdAt: now,
-		}),
-	);
-
-	writes.push(
+/** Inserts the meal's dish and eater rows. */
+function rowWrites(
+	db: Db,
+	householdId: string,
+	mealId: string,
+	meal: ResolvedMeal,
+): BatchItem<"sqlite">[] {
+	return [
 		db.insert(mealDishes).values(
-			resolved.map((d) => ({
+			meal.dishes.map((d) => ({
 				id: newId(),
 				mealId,
 				// Looked up by name inside the batch, so the id is right whether
@@ -316,16 +364,82 @@ export async function saveMeal(
 					: null,
 			})),
 		),
-	);
-
-	writes.push(
 		db
 			.insert(mealEaters)
-			.values(eaterIds.map((userId) => ({ mealId, userId }))),
-	);
+			.values(meal.eaterIds.map((userId) => ({ mealId, userId }))),
+	];
+}
 
-	await db.batch(writes as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+function runBatch(db: Db, writes: BatchItem<"sqlite">[]) {
+	return db.batch(writes as [BatchItem<"sqlite">, ...BatchItem<"sqlite">[]]);
+}
+
+/**
+ * Saves a meal with its dishes and eaters in one D1 batch, which D1 runs as a
+ * single transaction. New dish and restaurant names are created, and names
+ * that already exist (ignoring case and spacing) are reused.
+ */
+export async function saveMeal(
+	db: Db,
+	ctx: HouseholdCtx,
+	rawInput: LogMealInput,
+	now = new Date(),
+): Promise<{ mealId: string }> {
+	const parsed = logMealInput.safeParse(rawInput);
+	if (!parsed.success) {
+		throw new MealInputError(parsed.error.issues[0]?.message ?? "Invalid meal");
+	}
+	const input = parsed.data;
+	const { householdId } = ctx;
+	const resolved = await resolveMeal(db, householdId, input);
+
+	const mealId = newId();
+	await runBatch(db, [
+		...newNameWrites(db, householdId, resolved, now),
+		db.insert(meals).values({
+			id: mealId,
+			householdId,
+			type: input.type,
+			eatenAt: new Date(input.eatenAt),
+			loggedBy: ctx.userId,
+			createdAt: now,
+		}),
+		...rowWrites(db, householdId, mealId, resolved),
+	]);
 	return { mealId };
+}
+
+/**
+ * Rewrites a meal's type, time, dishes and eaters in one D1 batch. Who logged
+ * it and when stay as they were. The dish and eater rows are replaced rather
+ * than diffed, which keeps them in the order the form shows. If the meal is
+ * deleted between the check and the write, the dish insert fails its foreign
+ * key and the whole batch rolls back.
+ */
+export async function updateMealIn(
+	db: Db,
+	ctx: HouseholdCtx,
+	rawInput: UpdateMealInput,
+	now = new Date(),
+): Promise<void> {
+	const parsed = updateMealInput.safeParse(rawInput);
+	if (!parsed.success) {
+		throw new MealInputError(parsed.error.issues[0]?.message ?? "Invalid meal");
+	}
+	const { mealId, ...input } = parsed.data;
+	const { householdId } = ctx;
+	const resolved = await resolveMeal(db, householdId, input, mealId);
+
+	await runBatch(db, [
+		...newNameWrites(db, householdId, resolved, now),
+		db
+			.update(meals)
+			.set({ type: input.type, eatenAt: new Date(input.eatenAt) })
+			.where(and(eq(meals.id, mealId), eq(meals.householdId, householdId))),
+		db.delete(mealDishes).where(eq(mealDishes.mealId, mealId)),
+		db.delete(mealEaters).where(eq(mealEaters.mealId, mealId)),
+		...rowWrites(db, householdId, mealId, resolved),
+	]);
 }
 
 /** Deletes a meal and its dish and eater rows. Dishes and restaurants stay. */
@@ -429,6 +543,274 @@ export async function getLogMealContextIn(
 			dishes: byMeal.get(m.id) ?? [],
 		})),
 	};
+}
+
+// ---------------------------------------------------------------------------
+// History
+
+export type HistoryDish = {
+	dishId: string;
+	name: string;
+	source: "home" | "out";
+	restaurantId: string | null;
+	restaurant: string | null;
+};
+
+export type HistoryMeal = {
+	id: string;
+	type: schema.MealType;
+	eatenAt: number;
+	loggedBy: string;
+	dishes: HistoryDish[];
+	eaters: { id: string; name: string }[];
+};
+
+export type MealPage = {
+	meals: HistoryMeal[];
+	/** Pass back as cursor for the next page; null on the last page. */
+	nextCursor: string | null;
+	/** Current members, so the page can tell when everyone ate. */
+	memberIds: string[];
+	/** The dish being filtered on, when there is one. */
+	dish: { id: string; name: string } | null;
+};
+
+/** The cursor is the last meal's eaten_at and id, as "<ms>.<id>". */
+export function encodeCursor(meal: { eatenAt: number; id: string }): string {
+	return `${meal.eatenAt}.${meal.id}`;
+}
+
+export function decodeCursor(cursor: string): { eatenAt: number; id: string } {
+	const dot = cursor.indexOf(".");
+	const eatenAt = Number(cursor.slice(0, dot));
+	const id = cursor.slice(dot + 1);
+	if (dot < 1 || !Number.isSafeInteger(eatenAt) || !id) {
+		throw new MealInputError("That page link isn't valid");
+	}
+	return { eatenAt, id };
+}
+
+/** Dishes and eaters for a set of meals, in saved order. */
+async function mealDetails(db: Db, mealIds: string[]) {
+	if (mealIds.length === 0) {
+		return {
+			dishesByMeal: new Map<string, HistoryDish[]>(),
+			eatersByMeal: new Map<string, HistoryMeal["eaters"]>(),
+		};
+	}
+	// Two queries rather than one batch: batched results are keyed by column
+	// name, so the dish and restaurant "name" columns would collide.
+	const [dishRows, eaterRows] = await Promise.all([
+		db
+			.select({
+				mealId: mealDishes.mealId,
+				dishId: mealDishes.dishId,
+				name: dishes.name,
+				source: mealDishes.source,
+				restaurantId: mealDishes.restaurantId,
+				restaurant: restaurants.name,
+			})
+			.from(mealDishes)
+			.innerJoin(dishes, eq(dishes.id, mealDishes.dishId))
+			.leftJoin(restaurants, eq(restaurants.id, mealDishes.restaurantId))
+			.where(inArray(mealDishes.mealId, mealIds))
+			.orderBy(sql`meal_dishes.rowid`),
+		db
+			.select({ mealId: mealEaters.mealId, id: user.id, name: user.name })
+			.from(mealEaters)
+			.innerJoin(user, eq(user.id, mealEaters.userId))
+			.where(inArray(mealEaters.mealId, mealIds))
+			.orderBy(asc(user.name)),
+	]);
+
+	const dishesByMeal = new Map<string, HistoryDish[]>();
+	for (const { mealId, ...dish } of dishRows) {
+		const list = dishesByMeal.get(mealId) ?? [];
+		list.push(dish);
+		dishesByMeal.set(mealId, list);
+	}
+	const eatersByMeal = new Map<string, HistoryMeal["eaters"]>();
+	for (const { mealId, ...eater } of eaterRows) {
+		const list = eatersByMeal.get(mealId) ?? [];
+		list.push(eater);
+		eatersByMeal.set(mealId, list);
+	}
+	return { dishesByMeal, eatersByMeal };
+}
+
+type MealRow = {
+	id: string;
+	type: schema.MealType;
+	eatenAt: Date;
+	loggedBy: string;
+};
+
+async function withDetails(db: Db, rows: MealRow[]): Promise<HistoryMeal[]> {
+	const { dishesByMeal, eatersByMeal } = await mealDetails(
+		db,
+		rows.map((m) => m.id),
+	);
+	return rows.map((m) => ({
+		id: m.id,
+		type: m.type,
+		eatenAt: m.eatenAt.getTime(),
+		loggedBy: m.loggedBy,
+		dishes: dishesByMeal.get(m.id) ?? [],
+		eaters: eatersByMeal.get(m.id) ?? [],
+	}));
+}
+
+/**
+ * One page of the household's meals, newest first, optionally only one meal
+ * type, only meals with one dish, or only meals the caller ate.
+ */
+export async function listMealsIn(
+	db: Db,
+	ctx: HouseholdCtx,
+	rawInput: ListMealsInput,
+	pageSize = HISTORY_PAGE_SIZE,
+): Promise<MealPage> {
+	const parsed = listMealsInput.safeParse(rawInput);
+	if (!parsed.success) {
+		throw new MealInputError(
+			parsed.error.issues[0]?.message ?? "Invalid filter",
+		);
+	}
+	const input = parsed.data;
+	const { householdId } = ctx;
+	const cursor = input.cursor ? decodeCursor(input.cursor) : undefined;
+
+	const filters: (SQL | undefined)[] = [eq(meals.householdId, householdId)];
+	if (input.type) filters.push(eq(meals.type, input.type));
+	if (input.dishId) {
+		filters.push(
+			sql`exists (select 1 from ${mealDishes} where ${mealDishes.mealId} = ${meals.id} and ${mealDishes.dishId} = ${input.dishId})`,
+		);
+	}
+	if (input.mine) {
+		filters.push(
+			sql`exists (select 1 from ${mealEaters} where ${mealEaters.mealId} = ${meals.id} and ${mealEaters.userId} = ${ctx.userId})`,
+		);
+	}
+	if (cursor) {
+		const at = new Date(cursor.eatenAt);
+		filters.push(
+			or(
+				lt(meals.eatenAt, at),
+				and(eq(meals.eatenAt, at), lt(meals.id, cursor.id)),
+			),
+		);
+	}
+
+	const [rows, memberRows, dishRows] = await db.batch([
+		db
+			.select({
+				id: meals.id,
+				type: meals.type,
+				eatenAt: meals.eatenAt,
+				loggedBy: meals.loggedBy,
+			})
+			.from(meals)
+			.where(and(...filters))
+			.orderBy(desc(meals.eatenAt), desc(meals.id))
+			.limit(pageSize + 1),
+		db
+			.select({ userId: householdMembers.userId })
+			.from(householdMembers)
+			.where(eq(householdMembers.householdId, householdId)),
+		db
+			.select({ id: dishes.id, name: dishes.name })
+			.from(dishes)
+			.where(
+				and(
+					eq(dishes.id, input.dishId ?? ""),
+					eq(dishes.householdId, householdId),
+				),
+			)
+			.limit(1),
+	]);
+
+	if (input.dishId && dishRows.length === 0) {
+		throw new MealInputError("That dish isn't in your household");
+	}
+
+	const page = rows.slice(0, pageSize);
+	const last = page.at(-1);
+	return {
+		meals: await withDetails(db, page),
+		nextCursor:
+			rows.length > pageSize && last
+				? encodeCursor({ eatenAt: last.eatenAt.getTime(), id: last.id })
+				: null,
+		memberIds: memberRows.map((m) => m.userId),
+		dish: dishRows[0] ?? null,
+	};
+}
+
+export type MealForEdit = {
+	meal: HistoryMeal;
+	/**
+	 * Who can be ticked under Who ate: current members, then anyone who ate
+	 * this meal but has left the household since.
+	 */
+	people: Member[];
+};
+
+/** One meal with everything the edit form needs. */
+export async function getMealIn(
+	db: Db,
+	ctx: HouseholdCtx,
+	mealId: string,
+): Promise<MealForEdit> {
+	const [rows, memberRows] = await db.batch([
+		db
+			.select({
+				id: meals.id,
+				type: meals.type,
+				eatenAt: meals.eatenAt,
+				loggedBy: meals.loggedBy,
+			})
+			.from(meals)
+			.where(and(eq(meals.id, mealId), eq(meals.householdId, ctx.householdId)))
+			.limit(1),
+		db
+			.select({
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				image: user.image,
+			})
+			.from(householdMembers)
+			.innerJoin(user, eq(user.id, householdMembers.userId))
+			.where(eq(householdMembers.householdId, ctx.householdId))
+			.orderBy(asc(householdMembers.joinedAt)),
+	]);
+	if (rows.length === 0) {
+		throw new MealInputError("That meal isn't in this household");
+	}
+	const [meal] = await withDetails(db, rows);
+
+	const people: Member[] = memberRows.map((m) => ({
+		...m,
+		image: m.image ?? null,
+	}));
+	const memberIds = new Set(people.map((p) => p.id));
+	const formerIds = meal.eaters
+		.map((e) => e.id)
+		.filter((id) => !memberIds.has(id));
+	if (formerIds.length) {
+		const former = await db
+			.select({
+				id: user.id,
+				name: user.name,
+				email: user.email,
+				image: user.image,
+			})
+			.from(user)
+			.where(inArray(user.id, formerIds));
+		people.push(...former.map((m) => ({ ...m, image: m.image ?? null })));
+	}
+	return { meal, people };
 }
 
 function unique<T>(items: T[]): T[] {

@@ -13,6 +13,8 @@ import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
 import { Route as AuthedSuggestRouteImport } from './routes/_authed/suggest'
+import { Route as AuthedHistoryIndexRouteImport } from './routes/_authed/history/index'
+import { Route as AuthedHistoryMealIdRouteImport } from './routes/_authed/history/$mealId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const AuthedRoute = AuthedRouteImport.update({
@@ -34,6 +36,16 @@ const AuthedSuggestRoute = AuthedSuggestRouteImport.update({
   path: '/suggest',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedHistoryIndexRoute = AuthedHistoryIndexRouteImport.update({
+  id: '/history/',
+  path: '/history/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedHistoryMealIdRoute = AuthedHistoryMealIdRouteImport.update({
+  id: '/history/$mealId',
+  path: '/history/$mealId',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -44,13 +56,17 @@ export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/sign-in': typeof SignInRoute
   '/suggest': typeof AuthedSuggestRoute
+  '/history/$mealId': typeof AuthedHistoryMealIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/history/': typeof AuthedHistoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
   '/suggest': typeof AuthedSuggestRoute
   '/': typeof AuthedIndexRoute
+  '/history/$mealId': typeof AuthedHistoryMealIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/history': typeof AuthedHistoryIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -58,20 +74,36 @@ export interface FileRoutesById {
   '/sign-in': typeof SignInRoute
   '/_authed/suggest': typeof AuthedSuggestRoute
   '/_authed/': typeof AuthedIndexRoute
+  '/_authed/history/$mealId': typeof AuthedHistoryMealIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/_authed/history/': typeof AuthedHistoryIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/sign-in' | '/suggest' | '/api/auth/$'
+  fullPaths:
+    | '/'
+    | '/sign-in'
+    | '/suggest'
+    | '/history/$mealId'
+    | '/api/auth/$'
+    | '/history/'
   fileRoutesByTo: FileRoutesByTo
-  to: '/sign-in' | '/suggest' | '/' | '/api/auth/$'
+  to:
+    | '/sign-in'
+    | '/suggest'
+    | '/'
+    | '/history/$mealId'
+    | '/api/auth/$'
+    | '/history'
   id:
     | '__root__'
     | '/_authed'
     | '/sign-in'
     | '/_authed/suggest'
     | '/_authed/'
+    | '/_authed/history/$mealId'
     | '/api/auth/$'
+    | '/_authed/history/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -110,6 +142,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedSuggestRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/history/': {
+      id: '/_authed/history/'
+      path: '/history'
+      fullPath: '/history/'
+      preLoaderRoute: typeof AuthedHistoryIndexRouteImport
+      parentRoute: typeof AuthedRoute
+    }
+    '/_authed/history/$mealId': {
+      id: '/_authed/history/$mealId'
+      path: '/history/$mealId'
+      fullPath: '/history/$mealId'
+      preLoaderRoute: typeof AuthedHistoryMealIdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -123,11 +169,15 @@ declare module '@tanstack/react-router' {
 interface AuthedRouteChildren {
   AuthedSuggestRoute: typeof AuthedSuggestRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
+  AuthedHistoryMealIdRoute: typeof AuthedHistoryMealIdRoute
+  AuthedHistoryIndexRoute: typeof AuthedHistoryIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
   AuthedSuggestRoute: AuthedSuggestRoute,
   AuthedIndexRoute: AuthedIndexRoute,
+  AuthedHistoryMealIdRoute: AuthedHistoryMealIdRoute,
+  AuthedHistoryIndexRoute: AuthedHistoryIndexRoute,
 }
 
 const AuthedRouteWithChildren =

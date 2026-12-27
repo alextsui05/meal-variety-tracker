@@ -22,6 +22,13 @@ export function AppNav() {
 			>
 				Suggest
 			</Link>
+			<Link
+				to="/history"
+				className={linkClass}
+				activeProps={{ className: activeClass }}
+			>
+				History
+			</Link>
 		</nav>
 	);
 }

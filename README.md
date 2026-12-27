@@ -12,9 +12,9 @@ Stack: TanStack Start (Router, Query) on Cloudflare Workers, D1 with Drizzle, Be
 - `src/lib/auth.ts`: Better Auth with Google and the magic link plugin, no passwords. A new user gets a household of one with them as owner, and each new session starts in their first household.
 - `src/server/email.server.ts`: sends sign-in links with the `EMAIL` binding. In dev the link is also printed to the console.
 - `src/server/session.server.ts`: `requireHousehold()` for server functions: resolves the session and checks membership in the active household.
-- `src/server/meals.server.ts`: meal queries (save in one D1 batch, delete, dish and restaurant autocomplete, Log meal screen data). Each takes the database and household explicitly so tests can call it directly; `src/server/meals.ts` wraps them as server functions scoped to the session's household.
-- `src/lib/meal-input.ts`: zod schemas for meal input, shared by the form and the server functions.
-- Routes: `/sign-in`, `/api/auth/*`, and the Log meal screen at `/` (with Recent meals) under the `_authed` layout.
+- `src/server/meals.server.ts`: meal queries (save and edit in one D1 batch each, delete, History pages with filters and a cursor, dish and restaurant autocomplete, Log meal screen data). Each takes the database and household explicitly so tests can call it directly; `src/server/meals.ts` wraps them as server functions scoped to the session's household.
+- `src/lib/meal-input.ts`: zod schemas for meal input, shared by the form and the server functions. `src/lib/meal-draft.ts` maps a saved meal to the form's state and back.
+- Routes: `/sign-in`, `/api/auth/*`, and under the `_authed` layout the Log meal screen at `/` (with Recent meals), Suggest at `/suggest`, History at `/history` and Edit meal at `/history/$mealId`.
 
 ## Local development
 

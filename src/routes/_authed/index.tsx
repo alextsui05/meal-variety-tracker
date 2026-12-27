@@ -1,13 +1,17 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
 	createFileRoute,
+	Link,
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
 import { useState } from "react";
 import { AppNav } from "#/components/AppNav";
-import { LogMealForm, type LogMealPrefill } from "#/components/LogMealForm";
-import { nameSearchKey } from "#/components/name-search";
+import {
+	invalidateMealQueries,
+	LogMealForm,
+	type LogMealPrefill,
+} from "#/components/LogMealForm";
 import { authClient } from "#/lib/auth-client";
 import { MEAL_TYPE_LABELS, type MealType } from "#/lib/meal-constants";
 import { logMealSearch } from "#/lib/suggest-input";
@@ -129,16 +133,18 @@ function RecentMeals({
 	const queryClient = useQueryClient();
 	const remove = useMutation({
 		mutationFn: (mealId: string) => deleteMeal({ data: { mealId } }),
-		onSettled: () => {
-			queryClient.invalidateQueries({ queryKey: ["log-meal-context"] });
-			queryClient.invalidateQueries({ queryKey: nameSearchKey(householdId) });
-		},
+		onSettled: () => invalidateMealQueries(queryClient, householdId),
 	});
 
 	if (meals.length === 0) return null;
 	return (
 		<section className="mt-10">
-			<h2 className="text-lg font-semibold">Recent meals</h2>
+			<div className="flex items-baseline justify-between">
+				<h2 className="text-lg font-semibold">Recent meals</h2>
+				<Link to="/history" className="text-sm text-gray-600 underline">
+					All meals
+				</Link>
+			</div>
 			<ul className="mt-2 divide-y">
 				{meals.map((m) => (
 					<li
@@ -160,16 +166,25 @@ function RecentMeals({
 								{m.dishes.map(describeDish).join(", ")}
 							</p>
 						</div>
-						<button
-							type="button"
-							className="text-sm text-gray-600 underline disabled:opacity-40"
-							disabled={remove.isPending && remove.variables === m.id}
-							onClick={() => {
-								if (window.confirm("Delete this meal?")) remove.mutate(m.id);
-							}}
-						>
-							Delete
-						</button>
+						<div className="flex shrink-0 gap-3">
+							<Link
+								to="/history/$mealId"
+								params={{ mealId: m.id }}
+								className="text-sm text-gray-600 underline"
+							>
+								Edit
+							</Link>
+							<button
+								type="button"
+								className="text-sm text-gray-600 underline disabled:opacity-40"
+								disabled={remove.isPending && remove.variables === m.id}
+								onClick={() => {
+									if (window.confirm("Delete this meal?")) remove.mutate(m.id);
+								}}
+							>
+								Delete
+							</button>
+						</div>
 					</li>
 				))}
 			</ul>
