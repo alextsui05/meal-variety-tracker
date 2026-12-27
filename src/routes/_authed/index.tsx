@@ -13,6 +13,7 @@ import {
 	type LogMealPrefill,
 } from "#/components/LogMealForm";
 import { authClient } from "#/lib/auth-client";
+import { takeFlash } from "#/lib/flash";
 import { MEAL_TYPE_LABELS, type MealType } from "#/lib/meal-constants";
 import { logMealSearch } from "#/lib/suggest-input";
 import { deleteMeal, getLogMealContext } from "#/server/meals";
@@ -30,7 +31,7 @@ function LogMealPage() {
 	const navigate = useNavigate({ from: "/" });
 	const router = useRouter();
 	const householdId = session.household?.id;
-	const [notice, setNotice] = useState<string | null>(null);
+	const [notice, setNotice] = useState<string | null>(takeFlash);
 
 	const context = useQuery({
 		queryKey: ["log-meal-context", householdId],
@@ -57,9 +58,6 @@ function LogMealPage() {
 			<header className="flex items-baseline justify-between gap-2">
 				<div>
 					<h1 className="text-2xl font-semibold">Log a meal</h1>
-					{session.household && (
-						<p className="text-sm text-gray-600">{session.household.name}</p>
-					)}
 				</div>
 				<button
 					type="button"

@@ -12,9 +12,11 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as AuthedRouteImport } from './routes/_authed'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as AuthedIndexRouteImport } from './routes/_authed/index'
+import { Route as AuthedHouseholdRouteImport } from './routes/_authed/household'
 import { Route as AuthedSuggestRouteImport } from './routes/_authed/suggest'
 import { Route as AuthedHistoryIndexRouteImport } from './routes/_authed/history/index'
 import { Route as AuthedHistoryMealIdRouteImport } from './routes/_authed/history/$mealId'
+import { Route as AuthedInviteTokenRouteImport } from './routes/_authed/invite/$token'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const AuthedRoute = AuthedRouteImport.update({
@@ -29,6 +31,11 @@ const SignInRoute = SignInRouteImport.update({
 const AuthedIndexRoute = AuthedIndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => AuthedRoute,
+} as any)
+const AuthedHouseholdRoute = AuthedHouseholdRouteImport.update({
+  id: '/household',
+  path: '/household',
   getParentRoute: () => AuthedRoute,
 } as any)
 const AuthedSuggestRoute = AuthedSuggestRouteImport.update({
@@ -46,6 +53,11 @@ const AuthedHistoryMealIdRoute = AuthedHistoryMealIdRouteImport.update({
   path: '/history/$mealId',
   getParentRoute: () => AuthedRoute,
 } as any)
+const AuthedInviteTokenRoute = AuthedInviteTokenRouteImport.update({
+  id: '/invite/$token',
+  path: '/invite/$token',
+  getParentRoute: () => AuthedRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -55,16 +67,20 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/': typeof AuthedIndexRoute
   '/sign-in': typeof SignInRoute
+  '/household': typeof AuthedHouseholdRoute
   '/suggest': typeof AuthedSuggestRoute
   '/history/$mealId': typeof AuthedHistoryMealIdRoute
+  '/invite/$token': typeof AuthedInviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/history/': typeof AuthedHistoryIndexRoute
 }
 export interface FileRoutesByTo {
   '/sign-in': typeof SignInRoute
+  '/household': typeof AuthedHouseholdRoute
   '/suggest': typeof AuthedSuggestRoute
   '/': typeof AuthedIndexRoute
   '/history/$mealId': typeof AuthedHistoryMealIdRoute
+  '/invite/$token': typeof AuthedInviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/history': typeof AuthedHistoryIndexRoute
 }
@@ -72,9 +88,11 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/_authed': typeof AuthedRouteWithChildren
   '/sign-in': typeof SignInRoute
+  '/_authed/household': typeof AuthedHouseholdRoute
   '/_authed/suggest': typeof AuthedSuggestRoute
   '/_authed/': typeof AuthedIndexRoute
   '/_authed/history/$mealId': typeof AuthedHistoryMealIdRoute
+  '/_authed/invite/$token': typeof AuthedInviteTokenRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/_authed/history/': typeof AuthedHistoryIndexRoute
 }
@@ -83,25 +101,31 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/sign-in'
+    | '/household'
     | '/suggest'
     | '/history/$mealId'
+    | '/invite/$token'
     | '/api/auth/$'
     | '/history/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/sign-in'
+    | '/household'
     | '/suggest'
     | '/'
     | '/history/$mealId'
+    | '/invite/$token'
     | '/api/auth/$'
     | '/history'
   id:
     | '__root__'
     | '/_authed'
     | '/sign-in'
+    | '/_authed/household'
     | '/_authed/suggest'
     | '/_authed/'
     | '/_authed/history/$mealId'
+    | '/_authed/invite/$token'
     | '/api/auth/$'
     | '/_authed/history/'
   fileRoutesById: FileRoutesById
@@ -135,6 +159,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedIndexRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/household': {
+      id: '/_authed/household'
+      path: '/household'
+      fullPath: '/household'
+      preLoaderRoute: typeof AuthedHouseholdRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/_authed/suggest': {
       id: '/_authed/suggest'
       path: '/suggest'
@@ -156,6 +187,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthedHistoryMealIdRouteImport
       parentRoute: typeof AuthedRoute
     }
+    '/_authed/invite/$token': {
+      id: '/_authed/invite/$token'
+      path: '/invite/$token'
+      fullPath: '/invite/$token'
+      preLoaderRoute: typeof AuthedInviteTokenRouteImport
+      parentRoute: typeof AuthedRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -167,16 +205,20 @@ declare module '@tanstack/react-router' {
 }
 
 interface AuthedRouteChildren {
+  AuthedHouseholdRoute: typeof AuthedHouseholdRoute
   AuthedSuggestRoute: typeof AuthedSuggestRoute
   AuthedIndexRoute: typeof AuthedIndexRoute
   AuthedHistoryMealIdRoute: typeof AuthedHistoryMealIdRoute
+  AuthedInviteTokenRoute: typeof AuthedInviteTokenRoute
   AuthedHistoryIndexRoute: typeof AuthedHistoryIndexRoute
 }
 
 const AuthedRouteChildren: AuthedRouteChildren = {
+  AuthedHouseholdRoute: AuthedHouseholdRoute,
   AuthedSuggestRoute: AuthedSuggestRoute,
   AuthedIndexRoute: AuthedIndexRoute,
   AuthedHistoryMealIdRoute: AuthedHistoryMealIdRoute,
+  AuthedInviteTokenRoute: AuthedInviteTokenRoute,
   AuthedHistoryIndexRoute: AuthedHistoryIndexRoute,
 }
 

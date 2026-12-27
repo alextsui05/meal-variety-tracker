@@ -50,3 +50,23 @@ export async function addHousehold(
 
 export const HOUR = 60 * 60 * 1000;
 export const DAY = 24 * HOUR;
+
+/** A session row for a user, as Better Auth would store it. */
+export async function addSession(
+	db: Db,
+	userId: string,
+	activeHouseholdId: string | null,
+) {
+	const id = newId();
+	const now = new Date();
+	await db.insert(schema.session).values({
+		id,
+		token: newId(),
+		userId,
+		activeHouseholdId,
+		expiresAt: new Date(now.getTime() + 7 * DAY),
+		createdAt: now,
+		updatedAt: now,
+	});
+	return id;
+}

@@ -67,9 +67,6 @@ function HistoryPage() {
 			<AppNav />
 			<header>
 				<h1 className="text-2xl font-semibold">History</h1>
-				{session.household && (
-					<p className="text-sm text-gray-600">{session.household.name}</p>
-				)}
 			</header>
 
 			{!householdId ? (
