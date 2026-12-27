@@ -1,0 +1,4 @@
+# Local secrets for `pnpm dev`. Copy to .dev.vars (git-ignored).
+BETTER_AUTH_SECRET=generate-with-openssl-rand-base64-32
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
