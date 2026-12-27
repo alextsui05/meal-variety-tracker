@@ -236,11 +236,13 @@ async function resolveMeal(
 		knownRestaurants.map((r) => [r.id, r.normalizedName]),
 	);
 	if (dishNameById.size !== dishIds.length) {
-		throw new MealInputError("A dish in this meal isn't in your household");
+		throw new MealInputError(
+			"A dish in this meal was renamed or merged since you opened it. Remove it and pick it again.",
+		);
 	}
 	if (restaurantNameById.size !== restaurantIds.length) {
 		throw new MealInputError(
-			"A restaurant in this meal isn't in your household",
+			"A restaurant in this meal was renamed or merged since you opened it. Pick it again.",
 		);
 	}
 	const allowedEaters = new Set([
@@ -731,7 +733,9 @@ export async function listMealsIn(
 	]);
 
 	if (input.dishId && dishRows.length === 0) {
-		throw new MealInputError("That dish isn't in your household");
+		throw new MealInputError(
+			"That dish isn't in your household. It may have been merged into another dish.",
+		);
 	}
 
 	const page = rows.slice(0, pageSize);

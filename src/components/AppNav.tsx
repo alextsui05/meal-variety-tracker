@@ -112,6 +112,15 @@ export function AppNav() {
 					History
 				</Link>
 				<Link
+					to="/dishes"
+					search={{}}
+					className={linkClass}
+					activeOptions={{ includeSearch: false }}
+					activeProps={{ className: activeClass }}
+				>
+					Dishes
+				</Link>
+				<Link
 					to="/household"
 					className={linkClass}
 					activeProps={{ className: activeClass }}
