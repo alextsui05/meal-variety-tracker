@@ -3,7 +3,7 @@ import { bindings, defineConfig } from "cf/config";
 // TODO(setup): set these to your deployed origin and a sender address on a
 // domain onboarded in Cloudflare Email Service. See README "Setup".
 const PRODUCTION_ORIGIN = "https://meal-variety-tracker.alextsui05.workers.dev";
-const EMAIL_FROM = "Meal tracker <sign-in@example.com>";
+const EMAIL_FROM = "Meal tracker <no-reply@atsui.click>";
 // Replace with the id from `npx cf d1 create --name meal-variety-tracker`, and
 // update the same id in package.json's db:migrate:local script. Local dev
 // works with any UUID, so this placeholder is fine until then.
