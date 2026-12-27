@@ -30,6 +30,9 @@ function SignIn() {
 	return (
 		<main className="mx-auto max-w-sm p-6">
 			<h1 className="text-2xl font-semibold">Sign in</h1>
+			{callbackURL.startsWith("/invite/") && (
+				<p className="mt-2 text-gray-700">Sign in to join a household.</p>
+			)}
 
 			<button
 				type="button"

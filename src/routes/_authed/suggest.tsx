@@ -47,9 +47,6 @@ function SuggestPage() {
 			<AppNav />
 			<header>
 				<h1 className="text-2xl font-semibold">Suggest a dish</h1>
-				{session.household && (
-					<p className="text-sm text-gray-600">{session.household.name}</p>
-				)}
 			</header>
 
 			{!householdId ? (
