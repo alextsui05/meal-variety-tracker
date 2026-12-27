@@ -20,6 +20,7 @@ import { defaultMealType } from "#/lib/meal-type";
 import { normalizeName } from "#/lib/normalize";
 import { logMeal } from "#/server/meals";
 import type { Member } from "#/server/meals.server";
+import type { DishPrefill } from "#/server/suggest.server";
 
 type Picked = { id?: string; name: string };
 
@@ -47,23 +48,43 @@ function restaurantFields(r: Picked): Partial<DishInput> {
 
 let chipCounter = 0;
 
+/** What Log this on the Suggest page starts the form with. */
+export type LogMealPrefill = { type?: MealType; dish?: DishPrefill };
+
+function prefillChips(prefill?: LogMealPrefill): DishChip[] {
+	const dish = prefill?.dish;
+	if (!dish) return [];
+	chipCounter += 1;
+	return [
+		{
+			key: `chip-${chipCounter}`,
+			dishId: dish.dishId,
+			name: dish.name,
+			source: dish.source,
+			restaurant: dish.restaurant ?? { name: "" },
+		},
+	];
+}
+
 export function LogMealForm({
 	householdId,
 	members,
+	prefill,
 	onLogged,
 }: {
 	householdId: string;
 	members: Member[];
+	prefill?: LogMealPrefill;
 	onLogged: (type: MealType) => void;
 }) {
 	const queryClient = useQueryClient();
 	const [when, setWhen] = useState(() => toLocalInput(new Date()));
-	const [typeTouched, setTypeTouched] = useState(false);
-	const [pickedType, setPickedType] = useState<MealType>(() =>
-		defaultMealType(new Date()),
+	const [typeTouched, setTypeTouched] = useState(() => Boolean(prefill?.type));
+	const [pickedType, setPickedType] = useState<MealType>(
+		() => prefill?.type ?? defaultMealType(new Date()),
 	);
 	const [dishText, setDishText] = useState("");
-	const [chips, setChips] = useState<DishChip[]>([]);
+	const [chips, setChips] = useState<DishChip[]>(() => prefillChips(prefill));
 	const [ateOut, setAteOut] = useState(false);
 	const [sharedRestaurant, setSharedRestaurant] = useState<Picked>({
 		name: "",
@@ -90,6 +111,7 @@ export function LogMealForm({
 		onSuccess: () => {
 			queryClient.invalidateQueries({ queryKey: ["log-meal-context"] });
 			queryClient.invalidateQueries({ queryKey: nameSearchKey(householdId) });
+			queryClient.invalidateQueries({ queryKey: ["suggestions"] });
 			onLogged(type);
 			reset();
 		},
