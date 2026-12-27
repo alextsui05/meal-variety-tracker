@@ -1,6 +1,10 @@
 // The Log meal form: meal type, time, dish chips with Home / Out and a
-// restaurant, who ate, and Save.
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+// restaurant, who ate, and Save. With a mealId it edits that meal instead.
+import {
+	type QueryClient,
+	useMutation,
+	useQueryClient,
+} from "@tanstack/react-query";
 import { useState } from "react";
 import { Combobox } from "#/components/Combobox";
 import { nameSearchKey, useNameSearch } from "#/components/name-search";
@@ -11,26 +15,18 @@ import {
 	type MealType,
 } from "#/lib/meal-constants";
 import {
-	type DishInput,
-	firstIssue,
-	type LogMealInput,
-	logMealInput,
-} from "#/lib/meal-input";
+	type DishChip,
+	draftToInput,
+	type MealDraft,
+	newChipKey,
+	type Picked,
+} from "#/lib/meal-draft";
+import { firstIssue, type LogMealInput, logMealInput } from "#/lib/meal-input";
 import { defaultMealType } from "#/lib/meal-type";
 import { normalizeName } from "#/lib/normalize";
-import { logMeal } from "#/server/meals";
+import { logMeal, updateMeal } from "#/server/meals";
 import type { Member } from "#/server/meals.server";
 import type { DishPrefill } from "#/server/suggest.server";
-
-type Picked = { id?: string; name: string };
-
-type DishChip = {
-	key: string;
-	dishId?: string;
-	name: string;
-	source: "home" | "out";
-	restaurant: Picked;
-};
 
 /** "YYYY-MM-DDTHH:mm" in local time, for a datetime-local input. */
 function toLocalInput(d: Date): string {
@@ -40,13 +36,25 @@ function toLocalInput(d: Date): string {
 	)}:${pad(d.getMinutes())}`;
 }
 
-function restaurantFields(r: Picked): Partial<DishInput> {
-	if (r.id) return { restaurantId: r.id };
-	const name = r.name.trim();
-	return name ? { restaurantName: name } : {};
+/**
+ * Refreshes everything a saved, edited or deleted meal can change: Recent
+ * meals, History, the edit form, autocomplete counts, Suggest and Log this.
+ */
+export function invalidateMealQueries(
+	queryClient: QueryClient,
+	householdId: string,
+) {
+	for (const key of [
+		["log-meal-context"],
+		["history"],
+		["meal"],
+		["suggestions"],
+		["dish-prefill"],
+		nameSearchKey(householdId),
+	]) {
+		queryClient.invalidateQueries({ queryKey: key });
+	}
 }
-
-let chipCounter = 0;
 
 /** What Log this on the Suggest page starts the form with. */
 export type LogMealPrefill = { type?: MealType; dish?: DishPrefill };
@@ -54,10 +62,9 @@ export type LogMealPrefill = { type?: MealType; dish?: DishPrefill };
 function prefillChips(prefill?: LogMealPrefill): DishChip[] {
 	const dish = prefill?.dish;
 	if (!dish) return [];
-	chipCounter += 1;
 	return [
 		{
-			key: `chip-${chipCounter}`,
+			key: newChipKey(),
 			dishId: dish.dishId,
 			name: dish.name,
 			source: dish.source,
@@ -70,27 +77,40 @@ export function LogMealForm({
 	householdId,
 	members,
 	prefill,
+	mealId,
+	initial,
 	onLogged,
 }: {
 	householdId: string;
 	members: Member[];
 	prefill?: LogMealPrefill;
+	/** Edit this meal instead of logging a new one; pass `initial` with it. */
+	mealId?: string;
+	initial?: MealDraft;
 	onLogged: (type: MealType) => void;
 }) {
 	const queryClient = useQueryClient();
-	const [when, setWhen] = useState(() => toLocalInput(new Date()));
-	const [typeTouched, setTypeTouched] = useState(() => Boolean(prefill?.type));
+	const editing = Boolean(mealId);
+	const [when, setWhen] = useState(() =>
+		toLocalInput(initial ? new Date(initial.eatenAt) : new Date()),
+	);
+	// A saved meal's type was already chosen, so a new time doesn't re-pick it.
+	const [typeTouched, setTypeTouched] = useState(() =>
+		Boolean(initial || prefill?.type),
+	);
 	const [pickedType, setPickedType] = useState<MealType>(
-		() => prefill?.type ?? defaultMealType(new Date()),
+		() => initial?.type ?? prefill?.type ?? defaultMealType(new Date()),
 	);
 	const [dishText, setDishText] = useState("");
-	const [chips, setChips] = useState<DishChip[]>(() => prefillChips(prefill));
-	const [ateOut, setAteOut] = useState(false);
-	const [sharedRestaurant, setSharedRestaurant] = useState<Picked>({
-		name: "",
-	});
+	const [chips, setChips] = useState<DishChip[]>(
+		() => initial?.chips ?? prefillChips(prefill),
+	);
+	const [ateOut, setAteOut] = useState(initial?.ateOut ?? false);
+	const [sharedRestaurant, setSharedRestaurant] = useState<Picked>(
+		() => initial?.sharedRestaurant ?? { name: "" },
+	);
 	const [eaters, setEaters] = useState<Set<string>>(
-		() => new Set(members.map((m) => m.id)),
+		() => new Set(initial?.eaterIds ?? members.map((m) => m.id)),
 	);
 	const [error, setError] = useState<string | null>(null);
 
@@ -107,13 +127,14 @@ export function LogMealForm({
 	);
 
 	const save = useMutation({
-		mutationFn: (data: LogMealInput) => logMeal({ data }),
+		mutationFn: async (data: LogMealInput) => {
+			if (mealId) await updateMeal({ data: { ...data, mealId } });
+			else await logMeal({ data });
+		},
 		onSuccess: () => {
-			queryClient.invalidateQueries({ queryKey: ["log-meal-context"] });
-			queryClient.invalidateQueries({ queryKey: nameSearchKey(householdId) });
-			queryClient.invalidateQueries({ queryKey: ["suggestions"] });
+			invalidateMealQueries(queryClient, householdId);
 			onLogged(type);
-			reset();
+			if (!editing) reset();
 		},
 		onError: (e) => setError(e instanceof Error ? e.message : String(e)),
 	});
@@ -138,11 +159,10 @@ export function LogMealForm({
 			setError(`A meal can have up to ${MAX_DISHES_PER_MEAL} dishes`);
 			return;
 		}
-		chipCounter += 1;
 		setChips((cs) => [
 			...cs,
 			{
-				key: `chip-${chipCounter}`,
+				key: newChipKey(),
 				dishId: p.id,
 				name,
 				source: "home",
@@ -157,25 +177,14 @@ export function LogMealForm({
 
 	function submit() {
 		setError(null);
-		const dishes: DishInput[] = chips.map((c) => {
-			const base = c.dishId ? { dishId: c.dishId } : { name: c.name };
-			if (ateOut) {
-				return {
-					...base,
-					source: "out",
-					...restaurantFields(sharedRestaurant),
-				};
-			}
-			return c.source === "out"
-				? { ...base, source: "out", ...restaurantFields(c.restaurant) }
-				: { ...base, source: "home" };
-		});
-		const data: LogMealInput = {
+		const data = draftToInput({
 			type,
 			eatenAt: whenDate.getTime(),
-			dishes,
+			chips,
+			ateOut,
+			sharedRestaurant,
 			eaterIds: [...eaters],
-		};
+		});
 		const parsed = logMealInput.safeParse(data);
 		if (!parsed.success) {
 			setError(firstIssue(parsed.error));
@@ -314,7 +323,9 @@ export function LogMealForm({
 			>
 				{save.isPending
 					? "Saving…"
-					: `Save ${MEAL_TYPE_LABELS[type].toLowerCase()}`}
+					: editing
+						? "Save changes"
+						: `Save ${MEAL_TYPE_LABELS[type].toLowerCase()}`}
 			</button>
 		</form>
 	);

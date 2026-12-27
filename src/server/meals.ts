@@ -1,4 +1,4 @@
-// Server functions for the Log meal screen. Each resolves the signed-in
+// Server functions for the Log meal, History and Edit meal screens. Each resolves the signed-in
 // user and their active household from the session, then calls the query
 // functions in meals.server.ts with that household.
 import { createServerFn } from "@tanstack/react-start";
@@ -6,17 +6,22 @@ import type { z } from "zod";
 import { getDb } from "#/db";
 import {
 	firstIssue,
+	listMealsInput,
 	logMealInput,
 	mealIdInput,
 	searchInput,
+	updateMealInput,
 } from "#/lib/meal-input";
 import {
 	deleteMealIn,
 	getLogMealContextIn,
+	getMealIn,
 	type HouseholdCtx,
+	listMealsIn,
 	saveMeal,
 	searchDishesIn,
 	searchRestaurantsIn,
+	updateMealIn,
 } from "#/server/meals.server";
 import { requireHousehold } from "#/server/session.server";
 
@@ -58,5 +63,24 @@ export const deleteMeal = createServerFn({ method: "POST" })
 	.validator(parseWith(mealIdInput))
 	.handler(async ({ data }) => {
 		await deleteMealIn(getDb(), await householdCtx(), data.mealId);
+		return { ok: true as const };
+	});
+
+export const listMeals = createServerFn({ method: "GET" })
+	.validator(parseWith(listMealsInput))
+	.handler(async ({ data }) =>
+		listMealsIn(getDb(), await householdCtx(), data),
+	);
+
+export const getMeal = createServerFn({ method: "GET" })
+	.validator(parseWith(mealIdInput))
+	.handler(async ({ data }) =>
+		getMealIn(getDb(), await householdCtx(), data.mealId),
+	);
+
+export const updateMeal = createServerFn({ method: "POST" })
+	.validator(parseWith(updateMealInput))
+	.handler(async ({ data }) => {
+		await updateMealIn(getDb(), await householdCtx(), data);
 		return { ok: true as const };
 	});
