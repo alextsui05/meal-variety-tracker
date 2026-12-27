@@ -7,7 +7,7 @@ const EMAIL_FROM = "Meal tracker <sign-in@example.com>";
 // Replace with the id from `npx cf d1 create --name meal-variety-tracker`, and
 // update the same id in package.json's db:migrate:local script. Local dev
 // works with any UUID, so this placeholder is fine until then.
-const D1_DATABASE_ID = "a776928b-2007-4a1b-9c51-f5e555b14a57";
+const D1_DATABASE_ID = "33e1c3da-b727-439f-acc8-9ad926b9e57e";
 
 export default defineConfig((ctx) => ({
 	worker: {

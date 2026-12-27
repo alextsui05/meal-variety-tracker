@@ -15,7 +15,7 @@
     "deploy": "pnpm run build && cf deploy --prebuilt",
     "typecheck": "cf workers types && tsc --noEmit",
     "db:generate": "drizzle-kit generate",
-    "db:migrate:local": "cf d1 migrations apply --local a776928b-2007-4a1b-9c51-f5e555b14a57",
+    "db:migrate:local": "cf d1 migrations apply --local 33e1c3da-b727-439f-acc8-9ad926b9e57e",
     "db:migrate:remote": "cf d1 migrations apply"
   },
   "dependencies": {
