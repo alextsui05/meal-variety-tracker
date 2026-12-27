@@ -12,7 +12,9 @@ Stack: TanStack Start (Router, Query) on Cloudflare Workers, D1 with Drizzle, Be
 - `src/lib/auth.ts`: Better Auth with Google and the magic link plugin, no passwords. A new user gets a household of one with them as owner, and each new session starts in their first household.
 - `src/server/email.server.ts`: sends sign-in links with the `EMAIL` binding. In dev the link is also printed to the console.
 - `src/server/session.server.ts`: `requireHousehold()` for server functions: resolves the session and checks membership in the active household.
-- Routes: `/sign-in`, `/api/auth/*`, and a signed-in placeholder at `/` under the `_authed` layout.
+- `src/server/meals.server.ts`: meal queries (save in one D1 batch, delete, dish and restaurant autocomplete, Log meal screen data). Each takes the database and household explicitly so tests can call it directly; `src/server/meals.ts` wraps them as server functions scoped to the session's household.
+- `src/lib/meal-input.ts`: zod schemas for meal input, shared by the form and the server functions.
+- Routes: `/sign-in`, `/api/auth/*`, and the Log meal screen at `/` (with Recent meals) under the `_authed` layout.
 
 ## Local development
 
@@ -25,7 +27,7 @@ pnpm dev                         # http://localhost:3000
 
 Email sign-in works locally without any setup: the sign-in link is printed in the dev server output. Google sign-in needs `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in `.dev.vars` (see below).
 
-Other scripts: `pnpm typecheck`, `pnpm check` (Biome), `pnpm build`.
+Other scripts: `pnpm test` (Vitest in the Workers runtime against a local D1 with the migrations applied), `pnpm typecheck`, `pnpm check` (Biome), `pnpm build`.
 
 ## Changing the schema
 
