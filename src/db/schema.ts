@@ -10,20 +10,25 @@ import {
 	text,
 	uniqueIndex,
 } from "drizzle-orm/sqlite-core";
+import {
+	DISH_SOURCES,
+	HOUSEHOLD_ROLES,
+	MEAL_TYPES,
+} from "../lib/meal-constants";
 import { user } from "./auth-schema";
 
 export * from "./auth-schema";
 
 const ts = (name: string) => integer(name, { mode: "timestamp_ms" });
 
-export const MEAL_TYPES = ["breakfast", "lunch", "dinner", "snack"] as const;
-export type MealType = (typeof MEAL_TYPES)[number];
-
-export const DISH_SOURCES = ["home", "out"] as const;
-export type DishSource = (typeof DISH_SOURCES)[number];
-
-export const HOUSEHOLD_ROLES = ["owner", "member"] as const;
-export type HouseholdRole = (typeof HOUSEHOLD_ROLES)[number];
+export {
+	DISH_SOURCES,
+	type DishSource,
+	HOUSEHOLD_ROLES,
+	type HouseholdRole,
+	MEAL_TYPES,
+	type MealType,
+} from "../lib/meal-constants";
 
 export const households = sqliteTable("households", {
 	id: text("id").primaryKey(),
