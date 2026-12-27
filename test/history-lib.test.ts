@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { dayLabel, eatersLine, groupByDay } from "#/lib/history-format";
 import { draftToInput, mealToDraft, type SavedMeal } from "#/lib/meal-draft";
+import {
+	endOfLocalDate,
+	historySearch,
+	parseLocalDate,
+	toLocalDate,
+} from "#/lib/meal-input";
 
 const T0 = new Date(2026, 11, 20, 19, 0).getTime();
 
@@ -108,5 +114,49 @@ describe("history formatting", () => {
 		expect(eatersLine([alex], ["a", "s"])).toBe("Alex ate");
 		expect(eatersLine([alex, sam], ["a", "s", "k"])).toBe("Alex and Sam ate");
 		expect(eatersLine([alex, sam, kim], ["a"])).toBe("Alex, Sam and Kim ate");
+	});
+});
+
+describe("History date jump", () => {
+	it("reads YYYY-MM-DD as local midnight and rejects anything else", () => {
+		expect(parseLocalDate("2026-12-20")?.getTime()).toBe(
+			new Date(2026, 11, 20).getTime(),
+		);
+		for (const bad of [
+			"2026-02-30",
+			"2026-13-01",
+			"26-12-20",
+			"",
+			"1999-12-31",
+			"2026-12-20T00:00",
+		]) {
+			expect(parseLocalDate(bad)).toBeNull();
+		}
+	});
+
+	it("turns a date into the start of the next day, and a time back into a date", () => {
+		expect(endOfLocalDate("2026-12-31")).toBe(new Date(2027, 0, 1).getTime());
+		expect(endOfLocalDate("nope")).toBeUndefined();
+		expect(toLocalDate(T0)).toBe("2026-12-20");
+		expect(toLocalDate(new Date(2026, 0, 5, 23, 59).getTime())).toBe(
+			"2026-01-05",
+		);
+	});
+
+	it("drops bad History search params instead of failing the page", () => {
+		expect(
+			historySearch.parse({
+				date: "2026-02-30",
+				source: "takeout",
+				restaurant: "",
+			}),
+		).toEqual({});
+		expect(
+			historySearch.parse({
+				date: "2026-12-20",
+				source: "out",
+				restaurant: "r1",
+			}),
+		).toEqual({ date: "2026-12-20", source: "out", restaurant: "r1" });
 	});
 });

@@ -10,13 +10,20 @@ import { Combobox } from "#/components/Combobox";
 import { invalidateMealQueries } from "#/components/LogMealForm";
 import { useNameSearch } from "#/components/name-search";
 import { takeFlash } from "#/lib/flash";
-import { eatersLine, groupByDay } from "#/lib/history-format";
+import { dayLabel, eatersLine, groupByDay } from "#/lib/history-format";
 import {
+	type DishSource,
 	MEAL_TYPE_LABELS,
 	MEAL_TYPES,
 	type MealType,
 } from "#/lib/meal-constants";
-import { type HistorySearch, historySearch } from "#/lib/meal-input";
+import {
+	endOfLocalDate,
+	type HistorySearch,
+	historySearch,
+	parseLocalDate,
+	toLocalDate,
+} from "#/lib/meal-input";
 import { deleteMeal, listMeals } from "#/server/meals";
 import type { HistoryDish, HistoryMeal } from "#/server/meals.server";
 
@@ -40,9 +47,19 @@ function HistoryPage() {
 	const filters = {
 		type: search.type,
 		dishId: search.dish,
+		source: search.source,
+		restaurantId: search.restaurant,
 		mine: search.mine ?? false,
+		before: search.date ? endOfLocalDate(search.date) : undefined,
 	};
-	const filtered = Boolean(search.type || search.dish || search.mine);
+	const filtered = Boolean(
+		search.type ||
+			search.dish ||
+			search.source ||
+			search.restaurant ||
+			search.mine ||
+			search.date,
+	);
 
 	const history = useInfiniteQuery({
 		queryKey: ["history", householdId, filters],
@@ -79,6 +96,7 @@ function HistoryPage() {
 						householdId={householdId}
 						search={search}
 						dishName={firstPage?.dish?.name}
+						restaurantName={firstPage?.restaurant?.name}
 						showMine={memberIds.length > 1 || Boolean(search.mine)}
 						onChange={setFilters}
 					/>
@@ -103,7 +121,11 @@ function HistoryPage() {
 					) : meals.length === 0 ? (
 						filtered ? (
 							<div className="mt-6 space-y-2">
-								<p className="text-gray-600">No meals match these filters.</p>
+								<p className="text-gray-600">
+									{search.date
+										? "No meals match these filters on or before that date."
+										: "No meals match these filters."}
+								</p>
 								<ClearFilters onClick={() => clearAll()} />
 							</div>
 						) : (
@@ -117,6 +139,13 @@ function HistoryPage() {
 						)
 					) : (
 						<>
+							{search.date && (
+								<DateNote
+									date={search.date}
+									firstMealAt={meals[0].eatenAt}
+									onNewest={() => setFilters({ date: undefined })}
+								/>
+							)}
 							<MealList
 								householdId={householdId}
 								meals={meals}
@@ -142,8 +171,44 @@ function HistoryPage() {
 	);
 
 	function clearAll() {
-		setFilters({ type: undefined, dish: undefined, mine: undefined });
+		setFilters({
+			type: undefined,
+			dish: undefined,
+			source: undefined,
+			restaurant: undefined,
+			mine: undefined,
+			date: undefined,
+		});
 	}
+}
+
+/**
+ * Above a list that starts at a jumped-to date: says when that day had no
+ * meals, and offers the way back to the newest.
+ */
+function DateNote({
+	date,
+	firstMealAt,
+	onNewest,
+}: {
+	date: string;
+	firstMealAt: number;
+	onNewest: () => void;
+}) {
+	const day = parseLocalDate(date);
+	const landed = toLocalDate(firstMealAt) === date;
+	return (
+		<div className="mt-4 flex items-center justify-between gap-2 text-sm">
+			<p className="text-gray-600">
+				{landed || !day
+					? "Showing meals from this day back."
+					: `Nothing logged on ${dayLabel(day.getTime())}. Showing earlier meals.`}
+			</p>
+			<button type="button" className="shrink-0 underline" onClick={onNewest}>
+				Back to newest
+			</button>
+		</div>
+	);
 }
 
 function ClearFilters({ onClick }: { onClick: () => void }) {
@@ -162,22 +227,37 @@ function Filters({
 	householdId,
 	search,
 	dishName,
+	restaurantName,
 	showMine,
 	onChange,
 }: {
 	householdId: string;
 	search: HistorySearch;
 	dishName?: string;
+	restaurantName?: string;
 	showMine: boolean;
 	onChange: (patch: Partial<HistorySearch>) => void;
 }) {
 	const [dishText, setDishText] = useState("");
 	const dishSearch = useNameSearch("dish", householdId, dishText, !search.dish);
+	const [restaurantText, setRestaurantText] = useState("");
+	const showRestaurant = search.source !== "home";
+	const restaurantSearch = useNameSearch(
+		"restaurant",
+		householdId,
+		restaurantText,
+		showRestaurant && !search.restaurant,
+	);
 	const chip = (active: boolean) =>
 		`rounded border px-2 py-1 text-sm ${
 			active ? "border-gray-900 bg-gray-900 text-white" : ""
 		}`;
 	const typeOptions: (MealType | undefined)[] = [undefined, ...MEAL_TYPES];
+	const sourceOptions: { label: string; source?: DishSource }[] = [
+		{ label: "Home or out" },
+		{ label: "Home", source: "home" },
+		{ label: "Out", source: "out" },
+	];
 
 	return (
 		<section aria-label="Filters" className="mt-4 space-y-3">
@@ -191,6 +271,27 @@ function Filters({
 						onClick={() => onChange({ type: t })}
 					>
 						{t ? MEAL_TYPE_LABELS[t] : "All"}
+					</button>
+				))}
+			</div>
+
+			<div className="flex flex-wrap gap-1">
+				{sourceOptions.map((o) => (
+					<button
+						key={o.label}
+						type="button"
+						aria-pressed={search.source === o.source}
+						className={chip(search.source === o.source)}
+						onClick={() =>
+							onChange(
+								// A restaurant only goes with eat-out dishes.
+								o.source === "home"
+									? { source: o.source, restaurant: undefined }
+									: { source: o.source },
+							)
+						}
+					>
+						{o.label}
 					</button>
 				))}
 			</div>
@@ -225,6 +326,53 @@ function Filters({
 					}}
 				/>
 			)}
+
+			{showRestaurant &&
+				(search.restaurant ? (
+					<div className="flex items-center gap-2 text-sm">
+						<span className="text-gray-600">Restaurant:</span>
+						<span className="rounded bg-gray-100 px-2 py-1 font-medium">
+							{restaurantName ?? "…"}
+						</span>
+						<button
+							type="button"
+							aria-label="Clear restaurant filter"
+							className="px-1 text-gray-500"
+							onClick={() => onChange({ restaurant: undefined })}
+						>
+							×
+						</button>
+					</div>
+				) : (
+					<Combobox
+						label="Restaurant"
+						placeholder="Any restaurant"
+						value={restaurantText}
+						onValueChange={setRestaurantText}
+						options={restaurantSearch.options}
+						loading={restaurantSearch.loading}
+						onPick={(p) => {
+							if (!p.id) return;
+							setRestaurantText("");
+							onChange({ restaurant: p.id, source: "out" });
+						}}
+					/>
+				))}
+
+			<label className="flex items-center gap-2 text-sm">
+				<span className="text-gray-600">Jump to date</span>
+				<input
+					type="date"
+					className="rounded border px-2 py-1"
+					value={search.date ?? ""}
+					max={toLocalDate(Date.now())}
+					onChange={(e) => {
+						const value = e.currentTarget.value;
+						if (!value) onChange({ date: undefined });
+						else if (parseLocalDate(value)) onChange({ date: value });
+					}}
+				/>
+			</label>
 
 			{showMine && (
 				<div className="flex overflow-hidden rounded border text-sm w-fit">
