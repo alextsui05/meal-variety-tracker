@@ -86,6 +86,7 @@ export function LogMealForm({
 	prefill?: LogMealPrefill;
 	/** Edit this meal instead of logging a new one; pass `initial` with it. */
 	mealId?: string;
+	/** Starting state: the meal being edited, or a copy for Log again. */
 	initial?: MealDraft;
 	onLogged: (type: MealType) => void;
 }) {

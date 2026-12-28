@@ -107,3 +107,24 @@ export function draftToInput(draft: MealDraft): LogMealInput {
 		eaterIds: draft.eaterIds,
 	};
 }
+
+/**
+ * The form's starting state for Log again: the same dishes, Home or Out,
+ * restaurants and meal type as a past meal, set to `now`. Eaters who have
+ * left the household are dropped; if none are left, everyone currently in
+ * the household is ticked, since a meal needs at least one eater.
+ */
+export function copyMealDraft(
+	meal: SavedMeal,
+	memberIds: string[],
+	now: number,
+): MealDraft {
+	const draft = mealToDraft(meal);
+	const members = new Set(memberIds);
+	const eaterIds = draft.eaterIds.filter((id) => members.has(id));
+	return {
+		...draft,
+		eatenAt: now,
+		eaterIds: eaterIds.length > 0 ? eaterIds : [...memberIds],
+	};
+}

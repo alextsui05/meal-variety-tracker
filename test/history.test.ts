@@ -1,6 +1,7 @@
 import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as schema from "#/db/schema";
+import { copyMealDraft, draftToInput } from "#/lib/meal-draft";
 import type { LogMealInput } from "#/lib/meal-input";
 import {
 	decodeCursor,
@@ -333,6 +334,47 @@ describe("getMealIn", () => {
 		await expect(getMealIn(db, mine, mealId)).rejects.toThrow(
 			"isn't in this household",
 		);
+	});
+});
+
+describe("Log again", () => {
+	it("saves a copy of a past meal as a new meal, reusing its dishes and restaurant", async () => {
+		const ctx = await addHousehold(db, 1);
+		const { mealId } = await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				dishes: [
+					{ name: "Ramen", source: "out", restaurantName: "Ippudo" },
+					{ name: "Rice", source: "home" },
+				],
+			}),
+		);
+		const { meal: past } = await getMealIn(db, ctx, mealId);
+		const later = T0 + 3 * DAY;
+		const copy = copyMealDraft(past, ctx.memberIds, later);
+		const { mealId: copyId } = await saveMeal(db, ctx, draftToInput(copy));
+		expect(copyId).not.toBe(mealId);
+
+		const { meal: again } = await getMealIn(db, ctx, copyId);
+		expect(again).toMatchObject({ type: "dinner", eatenAt: later });
+		expect(
+			again.dishes.map((d) => [d.dishId, d.source, d.restaurantId]),
+		).toEqual(past.dishes.map((d) => [d.dishId, d.source, d.restaurantId]));
+		expect(again.eaters.map((e) => e.id).sort()).toEqual(
+			[...ctx.memberIds].sort(),
+		);
+
+		const dishRows = await db
+			.select({ id: schema.dishes.id })
+			.from(schema.dishes)
+			.where(eq(schema.dishes.householdId, ctx.householdId));
+		expect(dishRows).toHaveLength(2);
+		const restaurantRows = await db
+			.select({ id: schema.restaurants.id })
+			.from(schema.restaurants)
+			.where(eq(schema.restaurants.householdId, ctx.householdId));
+		expect(restaurantRows).toHaveLength(1);
 	});
 });
 

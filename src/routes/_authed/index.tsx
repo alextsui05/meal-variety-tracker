@@ -5,7 +5,7 @@ import {
 	useNavigate,
 	useRouter,
 } from "@tanstack/react-router";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { AppNav } from "#/components/AppNav";
 import {
 	invalidateMealQueries,
@@ -15,8 +15,9 @@ import {
 import { authClient } from "#/lib/auth-client";
 import { takeFlash } from "#/lib/flash";
 import { MEAL_TYPE_LABELS, type MealType } from "#/lib/meal-constants";
+import { copyMealDraft } from "#/lib/meal-draft";
 import { logMealSearch } from "#/lib/suggest-input";
-import { deleteMeal, getLogMealContext } from "#/server/meals";
+import { deleteMeal, getLogMealContext, getMeal } from "#/server/meals";
 import type { RecentMeal } from "#/server/meals.server";
 import { getDishPrefill } from "#/server/suggest";
 
@@ -52,6 +53,30 @@ function LogMealPage() {
 			? { type: search.type, dish: prefillQuery.data }
 			: undefined;
 
+	// Log again on Recent meals and History links here with ?again=<meal id>.
+	const againQuery = useQuery({
+		queryKey: ["meal", householdId, search.again],
+		queryFn: () => getMeal({ data: { mealId: search.again ?? "" } }),
+		enabled: Boolean(householdId && search.again),
+		retry: false,
+	});
+	const againPending = Boolean(search.again) && againQuery.isPending;
+	const members = context.data?.members;
+	const againMeal = againQuery.data?.meal;
+	// Built when the meal loads; the form reads it once, when it mounts.
+	const copied = useMemo(
+		() =>
+			againMeal && members
+				? copyMealDraft(
+						againMeal,
+						members.map((m) => m.id),
+						Date.now(),
+					)
+				: undefined,
+		[againMeal, members],
+	);
+	const hasParams = Boolean(search.dish || search.type || search.again);
+
 	return (
 		<main className="mx-auto max-w-md p-4 pb-16">
 			<AppNav />
@@ -75,7 +100,7 @@ function LogMealPage() {
 				<p className="mt-6">
 					You aren't in a household yet. Sign out and back in to set one up.
 				</p>
-			) : context.isPending || prefillPending ? (
+			) : context.isPending || prefillPending || againPending ? (
 				<p className="mt-6 text-gray-600">Loading…</p>
 			) : context.isError ? (
 				<p className="mt-6 text-red-700">Couldn't load your household.</p>
@@ -86,6 +111,22 @@ function LogMealPage() {
 							That dish isn't in this household, so the form starts empty.
 						</p>
 					)}
+					{againQuery.isError && (
+						<p className="mt-4 text-sm text-gray-600">
+							That meal isn't in this household, so the form starts empty.
+						</p>
+					)}
+					{againMeal && copied && (
+						<p className="mt-4 text-sm text-gray-600">
+							Logging the {MEAL_TYPE_LABELS[againMeal.type].toLowerCase()} from{" "}
+							{new Date(againMeal.eatenAt).toLocaleDateString(undefined, {
+								weekday: "short",
+								month: "short",
+								day: "numeric",
+							})}{" "}
+							again. Change anything before you save.
+						</p>
+					)}
 					{notice && (
 						<output className="mt-4 block rounded bg-green-50 p-2 text-sm">
 							{notice}
@@ -93,14 +134,19 @@ function LogMealPage() {
 					)}
 					<div className="mt-4">
 						<LogMealForm
-							key={`${householdId}:${search.dish ?? ""}:${search.type ?? ""}`}
+							key={`${householdId}:${search.dish ?? ""}:${search.type ?? ""}:${
+								copied ? search.again : ""
+							}`}
 							householdId={householdId}
 							members={context.data.members}
-							prefill={prefill}
+							// Log again wins over Log this if a link ever sets both.
+							prefill={copied ? undefined : prefill}
+							initial={copied}
 							onLogged={(type: MealType) => {
 								setNotice(`${MEAL_TYPE_LABELS[type]} logged.`);
-								// Drop the Log this params so the next meal starts empty.
-								if (search.dish || search.type) {
+								// Drop the Log this / Log again params so the next meal
+								// starts empty.
+								if (hasParams) {
 									navigate({ search: {}, replace: true });
 								}
 							}}
@@ -165,6 +211,13 @@ function RecentMeals({
 							</p>
 						</div>
 						<div className="flex shrink-0 gap-3">
+							<Link
+								to="/"
+								search={{ again: m.id }}
+								className="text-sm text-gray-600 underline"
+							>
+								Log again
+							</Link>
 							<Link
 								to="/history/$mealId"
 								params={{ mealId: m.id }}

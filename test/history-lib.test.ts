@@ -1,12 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { dayLabel, eatersLine, groupByDay } from "#/lib/history-format";
-import { draftToInput, mealToDraft, type SavedMeal } from "#/lib/meal-draft";
+import {
+	copyMealDraft,
+	draftToInput,
+	mealToDraft,
+	type SavedMeal,
+} from "#/lib/meal-draft";
 import {
 	endOfLocalDate,
 	historySearch,
 	parseLocalDate,
 	toLocalDate,
 } from "#/lib/meal-input";
+import { logMealSearch } from "#/lib/suggest-input";
 
 const T0 = new Date(2026, 11, 20, 19, 0).getTime();
 
@@ -158,5 +164,78 @@ describe("History date jump", () => {
 				restaurant: "r1",
 			}),
 		).toEqual({ date: "2026-12-20", source: "out", restaurant: "r1" });
+	});
+});
+
+describe("Log again", () => {
+	const NOW = new Date(2026, 11, 27, 18, 30).getTime();
+	const homeRice = {
+		dishId: "d3",
+		name: "Rice",
+		source: "home" as const,
+		restaurantId: null,
+		restaurant: null,
+	};
+
+	it("copies dishes, Home or Out, restaurants and type, set to now", () => {
+		const meal: SavedMeal = {
+			...saved([ramenOut, homeRice]),
+			eaters: [{ id: "u1" }, { id: "u2" }],
+		};
+		const draft = copyMealDraft(meal, ["u1", "u2"], NOW);
+		expect(draft.type).toBe("dinner");
+		expect(draft.eatenAt).toBe(NOW);
+		expect(draft.ateOut).toBe(false);
+		expect(draft.eaterIds).toEqual(["u1", "u2"]);
+		expect(draftToInput(draft)).toEqual({
+			type: "dinner",
+			eatenAt: NOW,
+			dishes: [
+				{ dishId: "d1", source: "out", restaurantId: "r1" },
+				{ dishId: "d3", source: "home" },
+			],
+			eaterIds: ["u1", "u2"],
+		});
+	});
+
+	it("keeps We ate out for a meal eaten out at one restaurant", () => {
+		const draft = copyMealDraft(
+			saved([ramenOut, { ...ramenOut, dishId: "d2", name: "Gyoza" }]),
+			["u1"],
+			NOW,
+		);
+		expect(draft.ateOut).toBe(true);
+		expect(draft.sharedRestaurant).toEqual({ id: "r1", name: "Ippudo" });
+	});
+
+	it("gives the copied dishes new chip keys", () => {
+		const meal = saved([ramenOut]);
+		const a = copyMealDraft(meal, ["u1"], NOW);
+		const b = copyMealDraft(meal, ["u1"], NOW);
+		expect(a.chips[0].key).not.toBe(b.chips[0].key);
+	});
+
+	it("drops eaters who have left the household", () => {
+		const meal: SavedMeal = {
+			...saved([homeRice]),
+			eaters: [{ id: "u1" }, { id: "gone" }],
+		};
+		expect(copyMealDraft(meal, ["u1", "u2"], NOW).eaterIds).toEqual(["u1"]);
+	});
+
+	it("ticks everyone in the household when every eater has left", () => {
+		const meal: SavedMeal = {
+			...saved([homeRice]),
+			eaters: [{ id: "gone" }],
+		};
+		expect(copyMealDraft(meal, ["u1", "u2"], NOW).eaterIds).toEqual([
+			"u1",
+			"u2",
+		]);
+	});
+
+	it("reads the again search param and drops a bad one", () => {
+		expect(logMealSearch.parse({ again: "m1" })).toEqual({ again: "m1" });
+		expect(logMealSearch.parse({ again: "" })).toEqual({});
 	});
 });
