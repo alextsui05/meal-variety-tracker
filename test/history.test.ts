@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 import * as schema from "#/db/schema";
 import type { LogMealInput } from "#/lib/meal-input";
@@ -142,6 +142,134 @@ describe("listMealsIn", () => {
 		expect(page.dish).toEqual({ id: ramen, name: "Ramen" });
 	});
 
+	it("filters Home or Out per dish, so a mixed meal shows under both", async () => {
+		const ctx = await addHousehold(db);
+		const home = await saveMeal(db, ctx, meal(ctx));
+		const out = await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				eatenAt: T0 - HOUR,
+				dishes: [{ name: "Pho", source: "out", restaurantName: "Pho Hoa" }],
+			}),
+		);
+		const mixed = await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				eatenAt: T0 - 2 * HOUR,
+				dishes: [
+					{ name: "Ramen", source: "home" },
+					{ name: "Banh mi", source: "out" },
+				],
+			}),
+		);
+		const ids = async (input: Parameters<typeof listMealsIn>[2]) =>
+			(await listMealsIn(db, ctx, input)).meals.map((m) => m.id);
+
+		expect(await ids({ source: "home" })).toEqual([home.mealId, mixed.mealId]);
+		expect(await ids({ source: "out" })).toEqual([out.mealId, mixed.mealId]);
+		// Ramen was only ever eaten at home, so "Ramen, out" matches nothing,
+		// even though the mixed meal had Ramen and an eat-out dish.
+		const ramen = await dishId(ctx.householdId, "Ramen");
+		expect(await ids({ dishId: ramen, source: "out" })).toEqual([]);
+		expect(await ids({ dishId: ramen, source: "home" })).toEqual([
+			home.mealId,
+			mixed.mealId,
+		]);
+	});
+
+	it("filters by restaurant and names it", async () => {
+		const ctx = await addHousehold(db);
+		const a = await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				dishes: [
+					{ name: "Pho", source: "out", restaurantName: "Pho Hoa" },
+					{ name: "Spring rolls", source: "out", restaurantName: "Saigon" },
+				],
+			}),
+		);
+		await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				eatenAt: T0 - HOUR,
+				dishes: [{ name: "Banh mi", source: "out", restaurantName: "Saigon" }],
+			}),
+		);
+		const c = await saveMeal(
+			db,
+			ctx,
+			meal(ctx, {
+				eatenAt: T0 - 2 * HOUR,
+				dishes: [{ name: "Pho", source: "out", restaurantName: "pho hoa" }],
+			}),
+		);
+		const [phoHoa] = await db
+			.select({ id: schema.restaurants.id })
+			.from(schema.restaurants)
+			.where(
+				and(
+					eq(schema.restaurants.householdId, ctx.householdId),
+					eq(schema.restaurants.normalizedName, "pho hoa"),
+				),
+			);
+
+		const page = await listMealsIn(db, ctx, { restaurantId: phoHoa.id });
+		expect(page.meals.map((m) => m.id)).toEqual([a.mealId, c.mealId]);
+		expect(page.restaurant).toEqual({ id: phoHoa.id, name: "Pho Hoa" });
+		expect((await listMealsIn(db, ctx, {})).restaurant).toBeNull();
+
+		// Restaurant and dish match the same dish of the meal.
+		const springRolls = await dishId(ctx.householdId, "Spring rolls");
+		expect(
+			(
+				await listMealsIn(db, ctx, {
+					restaurantId: phoHoa.id,
+					dishId: springRolls,
+				})
+			).meals,
+		).toEqual([]);
+		// Home and a restaurant together can never match.
+		expect(
+			(await listMealsIn(db, ctx, { restaurantId: phoHoa.id, source: "home" }))
+				.meals,
+		).toEqual([]);
+	});
+
+	it("starts at a time with before and pages on from there", async () => {
+		const ctx = await addHousehold(db);
+		const saved: string[] = [];
+		for (let i = 0; i < 6; i++) {
+			saved.push(
+				(await saveMeal(db, ctx, meal(ctx, { eatenAt: T0 - i * DAY }))).mealId,
+			);
+		}
+		// Before the start of day 2 means days 2 back to 5.
+		const before = T0 - DAY - HOUR;
+		const ids = await allPages(ctx, { before }, 2);
+		expect(ids).toEqual(saved.slice(2));
+		// A meal exactly at the bound is left out.
+		const at = await listMealsIn(db, ctx, { before: T0 - 2 * DAY });
+		expect(at.meals.map((m) => m.id)).toEqual(saved.slice(3));
+		// Combines with the other filters.
+		const page = await listMealsIn(db, ctx, { before, type: "lunch" });
+		expect(page.meals).toEqual([]);
+	});
+
+	it("rejects junk Home or Out and before values", async () => {
+		const ctx = await addHousehold(db);
+		await expect(
+			// @ts-expect-error testing a bad value
+			listMealsIn(db, ctx, { source: "takeout" }),
+		).rejects.toThrow(MealInputError);
+		await expect(listMealsIn(db, ctx, { before: 1.5 })).rejects.toThrow(
+			MealInputError,
+		);
+	});
+
 	it("never shows another household's meals or accepts its dish", async () => {
 		const mine = await addHousehold(db);
 		const theirs = await addHousehold(db);
@@ -152,6 +280,28 @@ describe("listMealsIn", () => {
 		await expect(listMealsIn(db, mine, { dishId: theirDish })).rejects.toThrow(
 			"isn't in your household",
 		);
+	});
+
+	it("doesn't accept another household's restaurant", async () => {
+		const mine = await addHousehold(db);
+		const theirs = await addHousehold(db);
+		await saveMeal(
+			db,
+			theirs,
+			meal(theirs, {
+				dishes: [{ name: "Pho", source: "out", restaurantName: "Their place" }],
+			}),
+		);
+		const [r] = await db
+			.select({ id: schema.restaurants.id })
+			.from(schema.restaurants)
+			.where(eq(schema.restaurants.householdId, theirs.householdId));
+		await expect(listMealsIn(db, mine, { restaurantId: r.id })).rejects.toThrow(
+			"isn't in your household",
+		);
+		await expect(
+			listMealsIn(db, mine, { restaurantId: "nope" }),
+		).rejects.toThrow("isn't in your household");
 	});
 });
 

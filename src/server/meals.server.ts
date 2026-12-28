@@ -575,6 +575,8 @@ export type MealPage = {
 	memberIds: string[];
 	/** The dish being filtered on, when there is one. */
 	dish: { id: string; name: string } | null;
+	/** The restaurant being filtered on, when there is one. */
+	restaurant: { id: string; name: string } | null;
 };
 
 /** The cursor is the last meal's eaten_at and id, as "<ms>.<id>". */
@@ -664,7 +666,8 @@ async function withDetails(db: Db, rows: MealRow[]): Promise<HistoryMeal[]> {
 
 /**
  * One page of the household's meals, newest first, optionally only one meal
- * type, only meals with one dish, or only meals the caller ate.
+ * type, only meals with a given dish, Home or Out and restaurant, only meals
+ * the caller ate, or only meals before a time.
  */
 export async function listMealsIn(
 	db: Db,
@@ -684,10 +687,23 @@ export async function listMealsIn(
 
 	const filters: (SQL | undefined)[] = [eq(meals.householdId, householdId)];
 	if (input.type) filters.push(eq(meals.type, input.type));
-	if (input.dishId) {
+	// Dish, Home or Out and restaurant all have to match the same dish of the
+	// meal: "ramen, eaten out" is a meal with ramen that was eaten out, not a
+	// meal with ramen and some other eat-out dish. A mixed meal shows under
+	// both Home and Out.
+	const dishConds: SQL[] = [];
+	if (input.dishId) dishConds.push(eq(mealDishes.dishId, input.dishId));
+	if (input.source) dishConds.push(eq(mealDishes.source, input.source));
+	if (input.restaurantId) {
+		dishConds.push(eq(mealDishes.restaurantId, input.restaurantId));
+	}
+	if (dishConds.length) {
 		filters.push(
-			sql`exists (select 1 from ${mealDishes} where ${mealDishes.mealId} = ${meals.id} and ${mealDishes.dishId} = ${input.dishId})`,
+			sql`exists (select 1 from ${mealDishes} where ${mealDishes.mealId} = ${meals.id} and ${and(...dishConds)})`,
 		);
+	}
+	if (input.before !== undefined) {
+		filters.push(lt(meals.eatenAt, new Date(input.before)));
 	}
 	if (input.mine) {
 		filters.push(
@@ -704,7 +720,7 @@ export async function listMealsIn(
 		);
 	}
 
-	const [rows, memberRows, dishRows] = await db.batch([
+	const [rows, memberRows, dishRows, restaurantRows] = await db.batch([
 		db
 			.select({
 				id: meals.id,
@@ -730,11 +746,26 @@ export async function listMealsIn(
 				),
 			)
 			.limit(1),
+		db
+			.select({ id: restaurants.id, name: restaurants.name })
+			.from(restaurants)
+			.where(
+				and(
+					eq(restaurants.id, input.restaurantId ?? ""),
+					eq(restaurants.householdId, householdId),
+				),
+			)
+			.limit(1),
 	]);
 
 	if (input.dishId && dishRows.length === 0) {
 		throw new MealInputError(
 			"That dish isn't in your household. It may have been merged into another dish.",
+		);
+	}
+	if (input.restaurantId && restaurantRows.length === 0) {
+		throw new MealInputError(
+			"That restaurant isn't in your household. It may have been merged into another one.",
 		);
 	}
 
@@ -748,6 +779,7 @@ export async function listMealsIn(
 				: null,
 		memberIds: memberRows.map((m) => m.userId),
 		dish: dishRows[0] ?? null,
+		restaurant: restaurantRows[0] ?? null,
 	};
 }
 
