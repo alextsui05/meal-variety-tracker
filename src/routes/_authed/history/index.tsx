@@ -453,6 +453,13 @@ function MealList({
 									</div>
 									<div className="flex shrink-0 gap-3">
 										<Link
+											to="/"
+											search={{ again: m.id }}
+											className="text-sm text-gray-600 underline"
+										>
+											Log again
+										</Link>
+										<Link
 											to="/history/$mealId"
 											params={{ mealId: m.id }}
 											search={search}

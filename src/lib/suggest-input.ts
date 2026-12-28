@@ -12,8 +12,12 @@ export type SuggestInput = z.input<typeof suggestInput>;
 
 export const dishIdInput = z.object({ dishId: z.string().min(1).max(64) });
 
-/** Search params on the Log meal page, set by Log this. */
+/**
+ * Search params on the Log meal page: dish and type are set by Log this on
+ * Suggest, again by Log again on Recent meals and History.
+ */
 export const logMealSearch = z.object({
+	again: z.string().min(1).max(64).optional().catch(undefined),
 	dish: z.string().min(1).max(64).optional().catch(undefined),
 	type: z.enum(MEAL_TYPES).optional().catch(undefined),
 });
